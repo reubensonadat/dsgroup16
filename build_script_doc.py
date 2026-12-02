@@ -1,34 +1,47 @@
-"""Builds PRESENTATION_SCRIPT.docx — a read-aloud script, one block per speaker."""
+"""Builds PRESENTATION_SCRIPT.docx — a read-aloud script, one page per speaker.
+
+Person 1 explains the whole structure and the code. Everyone else takes one
+small slice of the app: Dashboard (4), Patients (2), Array Lab (1),
+Appointments (2).
+"""
+
+import re
 
 from docx import Document
 from docx.shared import Pt, Cm, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.section import WD_SECTION
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
 TEAL = RGBColor(0x0F, 0x76, 0x6E)
 DARK = RGBColor(0x11, 0x18, 0x27)
 GREY = RGBColor(0x6B, 0x72, 0x80)
+LIGHT = RGBColor(0x9C, 0xA3, 0xAF)
 
 doc = Document()
 
+# ---------- page ----------
 sec = doc.sections[0]
+sec.page_width = Cm(21.0)
+sec.page_height = Cm(29.7)
 sec.top_margin = Cm(2.0)
-sec.bottom_margin = Cm(2.0)
-sec.left_margin = Cm(2.4)
-sec.right_margin = Cm(2.4)
+sec.bottom_margin = Cm(1.8)
+sec.left_margin = Cm(2.3)
+sec.right_margin = Cm(2.3)
 
+# ---------- styles ----------
 normal = doc.styles["Normal"]
 normal.font.name = "Calibri"
-normal.font.size = Pt(11.5)
+normal.font.size = Pt(11)
 normal.font.color.rgb = DARK
-normal.paragraph_format.space_after = Pt(8)
-normal.paragraph_format.line_spacing = 1.3
+normal.paragraph_format.space_after = Pt(6)
+normal.paragraph_format.line_spacing = 1.25
 
 for name, size, color, before, after in [
-    ("Heading 1", 17, TEAL, 18, 8),
-    ("Heading 2", 14, DARK, 16, 4),
+    ("Heading 1", 20, TEAL, 0, 8),
+    ("Heading 2", 16, DARK, 0, 2),
 ]:
     st = doc.styles[name]
     st.font.name = "Calibri"
@@ -43,6 +56,7 @@ doc.core_properties.title = "MediTrack — Presentation Script"
 doc.core_properties.author = "Group 16"
 
 
+# ---------- helpers ----------
 def shade(cell, color):
     tcPr = cell._tc.get_or_add_tcPr()
     shd = OxmlElement("w:shd")
@@ -51,8 +65,22 @@ def shade(cell, color):
     tcPr.append(shd)
 
 
-def para(text="", size=None, bold=False, italic=False, color=None,
-         space_after=None, before=None, indent=None, align=None, spacing=None):
+def add_rich(p, text, size, color=None, italic=False, base_bold=False):
+    """Supports **bold** inside the text."""
+    for i, part in enumerate(text.split("**")):
+        if not part:
+            continue
+        r = p.add_run(part)
+        r.font.size = Pt(size)
+        r.italic = italic
+        r.bold = base_bold or (i % 2 == 1)
+        if color:
+            r.font.color.rgb = color
+    return p
+
+
+def para(text="", size=11, bold=False, italic=False, color=None,
+         space_after=6, before=None, indent=None, align=None, spacing=None):
     p = doc.add_paragraph()
     if space_after is not None:
         p.paragraph_format.space_after = Pt(space_after)
@@ -64,48 +92,75 @@ def para(text="", size=None, bold=False, italic=False, color=None,
         p.paragraph_format.line_spacing = spacing
     if align is not None:
         p.alignment = align
-    r = p.add_run(text)
-    if size:
-        r.font.size = Pt(size)
-    r.bold = bold
-    r.italic = italic
-    if color:
-        r.font.color.rgb = color
+    add_rich(p, text, size, color=color, italic=italic, base_bold=bold)
     return p
 
 
-def script(text):
-    """A spoken paragraph: indented, comfortable line length, larger type."""
+def say(text):
     p = doc.add_paragraph()
-    p.paragraph_format.left_indent = Cm(0.5)
-    p.paragraph_format.space_after = Pt(9)
-    p.paragraph_format.line_spacing = 1.35
-    r = p.add_run(text)
-    r.font.size = Pt(11.5)
+    p.paragraph_format.left_indent = Cm(0.55)
+    p.paragraph_format.space_after = Pt(8)
+    p.paragraph_format.line_spacing = 1.3
+    add_rich(p, text, 11.0)
     return p
 
 
-def rule():
+def stage(text):
     p = doc.add_paragraph()
-    p.paragraph_format.space_before = Pt(2)
-    p.paragraph_format.space_after = Pt(10)
+    p.paragraph_format.left_indent = Cm(0.55)
+    p.paragraph_format.space_before = Pt(1)
+    p.paragraph_format.space_after = Pt(5)
+    r = p.add_run("▸  ")
+    r.font.size = Pt(8.5)
+    r.font.color.rgb = TEAL
+    r2 = p.add_run(text)
+    r2.font.size = Pt(9)
+    r2.italic = True
+    r2.font.color.rgb = GREY
+    return p
+
+
+def rule(color="E5E7EB", space_after=8):
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(0)
+    p.paragraph_format.space_after = Pt(space_after)
     pPr = p._p.get_or_add_pPr()
     pBdr = OxmlElement("w:pBdr")
     bottom = OxmlElement("w:bottom")
     bottom.set(qn("w:val"), "single")
     bottom.set(qn("w:sz"), "4")
     bottom.set(qn("w:space"), "1")
-    bottom.set(qn("w:color"), "E5E7EB")
+    bottom.set(qn("w:color"), color)
     pBdr.append(bottom)
     pPr.append(pBdr)
+
+
+def landing_box(text):
+    t = doc.add_table(rows=1, cols=1)
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    cell = t.rows[0].cells[0]
+    shade(cell, "F0FDFA")
+    cell.paragraphs[0].text = ""
+    p = cell.paragraphs[0]
+    p.paragraph_format.space_before = Pt(7)
+    p.paragraph_format.space_after = Pt(7)
+    r = p.add_run("LANDING LINE   ")
+    r.bold = True
+    r.font.size = Pt(7.5)
+    r.font.color.rgb = TEAL
+    r2 = p.add_run("“" + text + "”")
+    r2.bold = True
+    r2.font.size = Pt(11.0)
+    r2.font.color.rgb = DARK
+    doc.add_paragraph().paragraph_format.space_after = Pt(0)
 
 
 def footer_page_numbers():
     p = sec.footer.paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = p.add_run("MediTrack · Group 16 · page ")
+    run = p.add_run("MediTrack · Group 16 · ")
     run.font.size = Pt(8)
-    run.font.color.rgb = GREY
+    run.font.color.rgb = LIGHT
     fld = OxmlElement("w:fldSimple")
     fld.set(qn("w:instr"), "PAGE")
     r = OxmlElement("w:r")
@@ -118,13 +173,368 @@ def footer_page_numbers():
 
 footer_page_numbers()
 
+
+def words(text):
+    return len(re.sub(r"\*\*", "", text).split())
+
+
+def human_time(seconds):
+    seconds = int(round(seconds / 5.0) * 5)
+    m, s = divmod(seconds, 60)
+    if m and s:
+        return f"{m} min {s} s"
+    if m:
+        return f"{m} min"
+    return f"{s} s"
+
+
+# ============================================================
+# SPEAKERS
+# ============================================================
+blocks = [
+    {
+        "n": 1,
+        "title": "The whole system, and where the code lives",
+        "covers": "What we built, the four arrays, the five files, and the rule that connects them",
+        "show": "Title slide, then the Dashboard behind you. Keep your hands off the mouse until the code.",
+        "items": [
+            ("say", "Good morning. We're Group 16, and the data structure we were given is the array."),
+            ("say", "I'll start with the whole picture, because everything after me is a close-up of "
+                    "one part of it. MediTrack is a hospital system where everything you can see is stored "
+                    "in an array. Not a database. Not a hash table. An array."),
+            ("say", "Four of them. The patient records are one array — **twenty-four patients** in slots "
+                    "zero to twenty-three. The appointment line is one array of **twelve slots**, used as "
+                    "a circle. The ward beds are a two-dimensional array — **four wards, six beds each**, "
+                    "twenty-four beds. And the consulting rooms are an array of three."),
+            ("say", "That's the entire data model. Four arrays. When you see a number on that screen, "
+                    "somebody counted it out of one of those four."),
+            ("do", "Open the editor on the file tree. Leave it there for the next few lines."),
+            ("say", "Now the code. This is what makes it a data structures project. Five files matter."),
+            ("say", "**index.html** is the only real page — one empty div, and React draws everything "
+                    "inside it."),
+            ("say", "**main.jsx** switches React on and adds the router. That's why the address changes "
+                    "with a hash and the page never reloads."),
+            ("say", "**App.jsx** is the hospital's memory. One state object, six actions, and it is the "
+                    "only file allowed to change anything."),
+            ("say", "Then a **pages** folder — four screens: Dashboard, Patients, Appointments, Lab. "
+                    "Those files aren't allowed to think. They show what they're given, and they call "
+                    "an action."),
+            ("say", "And **hospital.js**. This is the file I want you to remember."),
+            ("do", "Open src/hospital.js and scroll slowly through it."),
+            ("say", "No React. No imports at all. Four arrays and the functions that touch them — read a "
+                    "slot, append, archive, enqueue, dequeue, find a free bed. You could run it in a "
+                    "terminal with no browser."),
+            ("say", "So here's the rule. **The pages display. App.jsx decides. hospital.js calculates.** "
+                    "Which means when I say an operation is O(1), I'm not describing an animation. I'm "
+                    "describing a function in that file."),
+            ("say", "One last thing. Nothing here is saved. Refresh, and the hospital goes back to its "
+                    "seeded state — twenty-four patients, eight waiting, two rooms busy. That's "
+                    "deliberate: a demo shouldn't depend on what somebody did to it yesterday."),
+        ],
+        "landing": "Four arrays, one rule: the pages display, App.jsx decides, hospital.js calculates.",
+        "then": "Person 2 will start on the dashboard, where all four arrays show up on one screen.",
+        "asked": "“Why no database?” — “The assignment is the data structure. State lives in memory, and a refresh reseeds it so a demo can never start from a broken saved state.”",
+    },
+    {
+        "n": 2,
+        "title": "The four numbers at the top",
+        "covers": "Stat cards — every number is counted from an array, never stored",
+        "show": "Dashboard. Point at the four cards, don't scroll.",
+        "items": [
+            ("say", "This is the dashboard, and every number on it comes out of the four arrays Person 1 "
+                    "just described. Start at the top."),
+            ("say", "**Records: twenty-four.** That's patients.length — the slots in use."),
+            ("say", "**Waiting: eight.** That's the queue count. Eight people in the ring."),
+            ("say", "**In session: two** of the three rooms. Two doctors are with patients."),
+            ("say", "**Beds used: six** out of twenty-four."),
+            ("say", "Now the part I want you to actually hear. None of these numbers is stored. There is "
+                    "no totalPatients variable sitting somewhere being kept up to date. Every time this "
+                    "screen draws, it counts."),
+            ("say", "Beds used is the clearest one. To get that six, the code lays the bed grid out flat "
+                    "and counts the cells that have a patient in them. Twenty-four cells, six occupied."),
+            ("say", "It's the whiteboard at the ward entrance. Nobody writes 'six beds full' in a "
+                    "separate book — the nurse looks at the beds and counts."),
+            ("say", "So the dashboard isn't a summary somebody typed in. It's a question we ask the arrays "
+                    "every time you look at them."),
+        ],
+        "landing": "None of these numbers is stored. They're counted, every time you look.",
+        "then": "Person 3 will show you the array itself, laid out in a strip.",
+        "asked": "“Isn't counting slow?” — “It's one pass over twenty-four cells, and it happens once per redraw. For this size, clarity is worth more than caching a total.”",
+    },
+    {
+        "n": 3,
+        "title": "The strip — the array, drawn sideways",
+        "covers": "patients[] on screen: index labels, colour meaning, direct access",
+        "show": "Dashboard. Scroll to patients[] and move the strip sideways.",
+        "items": [
+            ("say", "This strip is the clearest picture of an array in the whole app. Scroll it sideways."),
+            ("say", "Every box is one slot, and the small number in the corner is the index — zero, one, "
+                    "two, three. Not a row number. The **position**."),
+            ("say", "Twenty-four boxes, zero to twenty-three. That's patients[], drawn sideways."),
+            ("say", "The colours are the queue talking. Green: this patient is in the appointment ring. "
+                    "Amber: they're in a consultation right now. White: they're in the records, but not in "
+                    "the hospital today."),
+            ("do", "Hover two boxes slowly so the name and diagnosis tooltip appears."),
+            ("say", "Hover any box and you get the name and the diagnosis. We didn't search for that. We "
+                    "already knew the slot, because the strip is drawn in slot order. Box seven is "
+                    "patients[7]."),
+            ("say", "Think of the lockers in a school corridor. Every locker has a number painted on it. "
+                    "If somebody says 'go to locker seven', you don't open one to six first. You walk to "
+                    "seven."),
+            ("say", "That's why the index is printed on the box. An array isn't a list you read from the "
+                    "top. It's a row of numbered slots you can jump into."),
+        ],
+        "landing": "Box seven is patients[7]. You don't look for it — you already know where it is.",
+        "then": "Person 4 will show you the second dimension: the ward beds.",
+        "asked": "“Is the strip a table?” — “No. It's the array rendered in slot order. The number in the corner is the index, not a row number.”",
+    },
+    {
+        "n": 4,
+        "title": "The bed grid — two dimensions",
+        "covers": "beds[4][6], direct cell access versus scanning for a free bed",
+        "show": "Dashboard. Scroll to Ward beds.",
+        "items": [
+            ("say", "Down here is the part people don't expect: a two-dimensional array."),
+            ("say", "Four wards, six beds each. In code it's **beds[row][column]**. The row picks the "
+                    "ward, the column picks the bed inside it. Ward A is row zero, so its beds are "
+                    "beds[0][0] up to beds[0][5]. Ward B is row one, and so on."),
+            ("say", "Red means occupied, green means free. Six red right now."),
+            ("say", "And this is where the two kinds of access split apart."),
+            ("say", "If a nurse says 'take this patient to B3', that's one instruction: **beds[1][2]**. "
+                    "Straight there. O(1). We don't walk the ward — we calculate the cell."),
+            ("say", "But if a patient arrives and nobody has picked a bed, the system has to find one. To "
+                    "do that it walks the grid — all six beds in row zero, then all six in row one — until "
+                    "it hits an empty cell. Twenty-four cells in the worst case. That's the O(4×6) you see "
+                    "in the log."),
+            ("say", "Same grid. Two completely different prices, depending on whether you know where "
+                    "you're going."),
+            ("say", "It's a seating chart. 'Third row, second seat' — you go straight there. 'Find me an "
+                    "empty seat' — you scan the room."),
+        ],
+        "landing": "beds[1][2] is one jump. 'Find a free bed' is a walk.",
+        "then": "Person 5 will show the rooms, and the log that prices every move.",
+        "asked": "“Why not keep a list of free beds?” — “You could, and that's a good improvement. We kept the grid so the scan is visible, because that scan is the lesson.”",
+    },
+    {
+        "n": 5,
+        "title": "The rooms, and the log that prices everything",
+        "covers": "rooms[] of 3, one Step, the automation log",
+        "show": "Dashboard. Rooms first, then press Step once, then the log at the bottom.",
+        "items": [
+            ("say", "Three consultation rooms — an array of three. Each element holds a doctor, a status "
+                    "and, if somebody's inside, a ticket."),
+            ("say", "Two are busy. Room 102 is idle, waiting."),
+            ("say", "Watch this room. It's at sixty-eight percent."),
+            ("do", "Press Step once. Let the animation finish before you talk."),
+            ("say", "One tick. The bar adds thirty-four — sixty-eight plus thirty-four is over a hundred, "
+                    "so that consultation is finished. And before you can blink, the room takes the next "
+                    "ticket off the front of the ring. It doesn't even stay empty for a tick."),
+            ("do", "Scroll to the automation log."),
+            ("say", "Now look at the log. 'Consultation finished.' 'Called APT-1041 to Room 101.' And on "
+                    "the right of every line, the price: O(1) for that dequeue."),
+            ("say", "Every line in this log carries its own cost. That's deliberate. We didn't want to "
+                    "stand here and claim things are fast. The app charges itself for every move and "
+                    "prints the receipt."),
+            ("say", "And if the patient who just finished was an emergency, something else happens — they "
+                    "get written straight into the first free bed. That line says O(4×6), because the "
+                    "system had to search the grid for it."),
+            ("say", "So when somebody asks 'how do you know it's O(1)?' — you don't take our word for it. "
+                    "You read the log."),
+            ("do", "Press the reset arrow before you sit down, so Person 6 starts from the seeded numbers."),
+        ],
+        "landing": "Every operation pays its own price, and the log prints the receipt.",
+        "then": "Person 6 will move to patient records, where the difference gets personal.",
+        "asked": "“Does the log prove the complexity?” — “It reports the work actually done on this data. The complexity class is the general claim; the log is the evidence for this run.”",
+    },
+    {
+        "n": 6,
+        "title": "Patients — finding a name versus reading a slot",
+        "covers": "Linear search at 24 comparisons, then direct access at zero",
+        "show": "Patients. Search first, then clear and click a row.",
+        "items": [
+            ("say", "Person 1 said reading a slot is instant. This screen shows why that matters, because "
+                    "there are two ways to get a patient and they cost completely different things."),
+            ("say", "First way: I know a name, not a position."),
+            ("do", "Type “ama” slowly, one letter at a time."),
+            ("say", "**Twenty-four comparisons.** It looked at every record, because 'ama' could be "
+                    "anywhere — slot zero, slot nineteen, the last slot. There's no order by name, so "
+                    "there's no shortcut. That's linear search, and it isn't badly written. It's the "
+                    "honest cost of an unsorted array."),
+            ("say", "It found one match — and it still checked the other twenty-three, because it can't "
+                    "know there isn't a second Ama further down."),
+            ("do", "Clear the search, then click the row in slot 7."),
+            ("say", "Now the second way. I clear the search, and I click this row. Row seven."),
+            ("say", "Look at the black box: **const p = patients[7]**. Zero comparisons."),
+            ("say", "Same patient. Same record. The only difference is that this time we knew the slot."),
+            ("say", "When you know the index, the computer does one piece of arithmetic — start of the "
+                    "array, plus seven times the size of one record — and it's there. It never touches "
+                    "slot six or slot eight."),
+            ("say", "It's knowing someone's seat number at a stadium versus walking every row shouting "
+                    "their name. Same person. Very different afternoon."),
+        ],
+        "landing": "Twenty-four comparisons to find a name. Zero to read a slot. Same record.",
+        "then": "Person 7 will show what happens when the array has to change shape.",
+        "asked": "“Why not binary search?” — “It needs sorted data. Sorting costs O(n log n), and every append would break the order — we'd lose the O(1) append.”",
+    },
+    {
+        "n": 7,
+        "title": "Patients — append is cheap, archive is not",
+        "covers": "Register a patient at patients[24], then archive a row near the top",
+        "show": "Patients. Register first, then archive the second row.",
+        "items": [
+            ("say", "Reading is one half. Now the array has to change — and this is where arrays get "
+                    "expensive."),
+            ("do", "Type a name in Register a patient and submit."),
+            ("say", "New patient. The toast says 'pushed at patients[24]'. The array had twenty-four "
+                    "records, so the new one goes into the next empty slot. Nothing moved. One write. "
+                    "**O(1)**."),
+            ("say", "That's why we append. Growing at the end is basically free."),
+            ("do", "Click the bin on the second row, slot 1."),
+            ("say", "Now I'll archive somebody near the top. Second row, bin icon."),
+            ("say", "**Twenty-three records shifted left.**"),
+            ("say", "Think about what that means. Twenty-three records each moved one slot to the left, "
+                    "because slot one is now empty and an array cannot have a hole in the middle. The "
+                    "record that was in slot two is now in slot one. Slot three is now two. All the way "
+                    "down."),
+            ("say", "That's the O(n). And it's not a metaphor — the toast is reporting the loop that "
+                    "actually ran."),
+            ("do", "Point at the Slot column, then the Record column."),
+            ("say", "This is also why the table has two numbers on the left. [0], [1], [2] is the slot — "
+                    "and it's temporary. It changes when somebody is archived. 1001, 1002 is the record "
+                    "number — and that one is permanent. That's the patient's identity."),
+            ("say", "The slot is where they sit today. The record number is who they are."),
+            ("say", "It's a bench. Somebody stands up from the middle, and everyone to their right "
+                    "shuffles along. The person at the end didn't change — but their position did."),
+        ],
+        "landing": "Adding at the end is free. Cutting in the middle costs twenty-three moves.",
+        "then": "Person 8 will take you to the Lab, where you can break the array yourself.",
+        "asked": "“Why not leave a hole?” — “Holes waste slots and break the index-to-record mapping. Real systems archive the record and keep the array dense.”",
+    },
+    {
+        "n": 8,
+        "title": "Array Lab — break it and watch the cost",
+        "covers": "Read, delete, insert, search — each one charged in front of you",
+        "show": "Array Lab. Do the four operations in this order.",
+        "items": [
+            ("say", "Everything so far has been the hospital. This page is the crash-test dummy."),
+            ("say", "It's a separate array — eight names, twelve slots — and it touches nothing. Delete "
+                    "the wrong thing here and the patients don't notice. That's the point: an examiner "
+                    "can push any index they like without wrecking the demo."),
+            ("do", "Index 6, then Read arr[i]."),
+            ("say", "Read index six. One box lights up, and the log says one jump. Nothing else was "
+                    "touched — and notice it didn't dim the other boxes to check them, because there was "
+                    "nothing to check."),
+            ("do", "Index 0, then Delete at index."),
+            ("say", "Delete the first one. **Seven elements shifted left.** Seven, because there were "
+                    "eight, and the one at the front left, so everything behind it moved up one."),
+            ("do", "Value “Selina”, index 1, then Insert at index."),
+            ("say", "Insert at index one. Seven shifted right this time, to open a gap. Same price, "
+                    "opposite direction."),
+            ("do", "Value “Kojo”, then Search by value."),
+            ("say", "Search Kojo. **Seven comparisons.** It read slots zero to six and stopped, because "
+                    "Kojo is in six. Search Abena and it would be eight, because she's at the end. Worst "
+                    "case is the whole array."),
+            ("say", "And that's the point of the page. On the other screens we tell you the cost. Here, "
+                    "the page charges you for it, in front of you, with a number you can check by "
+                    "counting the boxes."),
+        ],
+        "landing": "The other pages describe the cost. This one charges it.",
+        "then": "Person 9 will show the one array we deliberately bent into a circle.",
+        "asked": "“Why a separate array?” — “So anyone can push any index without damaging the demo, and so the structure is shown with nothing else attached to it.”",
+    },
+    {
+        "n": 9,
+        "title": "Appointments — the circular array",
+        "covers": "front and rear, enqueue, dequeue, and the wrap from 11 to 0",
+        "show": "Appointments. Book once, call next, then book three more times.",
+        "items": [
+            ("say", "Now the appointment line — and this is the one place where a plain array would be a "
+                    "bad choice, so we changed the shape instead of the structure."),
+            ("say", "Twelve slots. Eight tickets in them."),
+            ("do", "Point at the front and rear labels under the ring."),
+            ("say", "Those two labels are the whole trick. Front and rear aren't lists. They're two "
+                    "integers."),
+            ("do", "Press Enqueue at rear once."),
+            ("say", "I book a ticket. Rear moves one slot right. That's it. Nothing else in the array "
+                    "moved, because nothing needed to."),
+            ("do", "Press Call next."),
+            ("say", "Call next. Front moves one slot right, the count drops by one, and that slot empties. "
+                    "Still nothing shifted."),
+            ("say", "Compare that with Person 7's archive. There, removing from the front moved "
+                    "twenty-three records. Here, removing from the front moves two numbers. That's the "
+                    "entire reason for the circle."),
+            ("do", "Press Enqueue at rear three more times, slowly, so the room can watch the rear pointer."),
+            ("say", "And when rear reaches slot eleven, it doesn't stop. Watch — ten, eleven, zero. It "
+                    "wraps, because of the modulo: rear equals rear plus one, mod twelve. Eleven plus one "
+                    "is twelve. Twelve mod twelve is zero."),
+            ("say", "It's a trotro station. The queue moves forward, the mate fills the next seat, and "
+                    "when the last person boards, the front of the line is free again — so the next person "
+                    "stands there. The space gets reused. Nobody builds a longer queue."),
+            ("do", "Scroll to Logical order."),
+            ("say", "Above is the physical truth — twelve slots, some full, some empty, two numbers "
+                    "pointing into them. Below is the order the patients actually experience, read from "
+                    "the front and wrapping at twelve. One array, two views."),
+            ("say", "And when it's full, it refuses. Twelve is twelve. It won't quietly write past the "
+                    "end, because writing past the end of an array is how you corrupt memory."),
+        ],
+        "landing": "A plain queue shifts everybody. A ring moves two numbers.",
+        "then": "Person 10 will show the one time we deliberately pay O(n) — and then close.",
+        "asked": "“Why only twelve slots?” — “A fixed capacity means bounded memory and constant work. When it's full the app refuses the booking instead of writing past the array.”",
+    },
+    {
+        "n": 10,
+        "title": "Triage, autopilot, and the close",
+        "covers": "Priority insert, then let the hospital run, then the summary",
+        "show": "Appointments first, then the Dashboard.",
+        "items": [
+            ("say", "One last thing, and it's the exception we promised to be honest about."),
+            ("do", "Choose “Chest pain / shortness of breath”, then press Insert by severity."),
+            ("say", "A man walks in with chest pain. He should not be behind eleven routine check-ups. So "
+                    "we don't put him at the rear — we insert him by severity."),
+            ("say", "The toast tells you how many tickets moved. Right now it's **eleven** — every one of "
+                    "them shifted one slot to make room for him. That's the O(n), and it's the only O(n) "
+                    "in the queue."),
+            ("say", "Why pay it? Because first-come-first-served is a good rule right up until it isn't. "
+                    "In a hospital, an emergency jumping the line isn't cheating. It's the correct "
+                    "behaviour."),
+            ("say", "And we're not hiding it. The button has O(n) printed on it. We'd rather show you the "
+                    "price than pretend the queue is perfect."),
+            ("do", "Go to the Dashboard and press Autopilot."),
+            ("say", "Last thing. I'll let the whole hospital run."),
+            ("say", "Every tick: a consultation moves forward thirty-four percent. When it hits a hundred, "
+                    "the room empties, the next ticket comes off the front of the ring, and if that case "
+                    "was an emergency, the patient is written into the first free bed. You can watch all "
+                    "of it in the log, with the price of each move on the right."),
+            ("say", "So, to close."),
+            ("say", "Four arrays. One rule — the pages display, App.jsx decides, hospital.js calculates."),
+            ("say", "Reading a slot you know: constant. Appending: constant. Inserting, deleting, "
+                    "searching: linear. And every time, the app counts the work and shows you the number."),
+            ("say", "We didn't add a database, or sorting, or undo — undo belongs to the stack group, and "
+                    "we won't pretend otherwise. We chose the array because a hospital reads far more than "
+                    "it reshapes. And when it does reshape, we can tell you exactly what that cost."),
+            ("say", "Thank you. We're happy to take questions, and each of us can speak to the part they "
+                    "showed you."),
+        ],
+        "landing": "Fast to read, expensive to reshape — and we can prove which is which.",
+        "then": "Stop the autopilot. Open the floor.",
+        "asked": "“What would you add next?” — “A hash index over patients would make search O(1) average, and a priority heap would make triage O(log n).”",
+    },
+]
+
+# word counts per block, for the run of show
+for b in blocks:
+    b["words"] = sum(words(t) for kind, t in b["items"] if kind == "say")
+    b["secs"] = b["words"] / 2.3
+
+TOTAL_SECS = sum(b["secs"] for b in blocks)
+
 # ============================================================
 # COVER
 # ============================================================
-para("MediTrack", size=30, bold=True, color=TEAL, space_after=2)
-para("Presentation Script", size=17, color=GREY, space_after=6)
-para("A hospital management system built on arrays", size=11, color=GREY, space_after=2)
-para("Group 16 · Data Structures · Array (groups 13–18)", size=10, color=GREY, space_after=14)
+para("MediTrack", size=34, bold=True, color=TEAL, space_after=0)
+para("Presentation script", size=18, color=GREY, space_after=10)
+para("A hospital management system built on arrays", size=12, color=DARK, space_after=2)
+para("Group 16 · Data Structures · Array (groups 13–18)", size=10, color=GREY, space_after=16)
 
 t = doc.add_table(rows=1, cols=1)
 t.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -132,34 +542,34 @@ cell = t.rows[0].cells[0]
 shade(cell, "F0FDFA")
 cell.paragraphs[0].text = ""
 p = cell.paragraphs[0]
-p.paragraph_format.space_before = Pt(6)
-p.paragraph_format.space_after = Pt(6)
-r = p.add_run(
-    "How to use this: the paragraphs in each block are written the way you should say "
-    "them. Read yours out loud twice before the day, then on stage speak from the ideas, "
-    "not the page. The grey line under each heading tells you what to show. Ten blocks, "
-    "about twelve minutes."
+p.paragraph_format.space_before = Pt(7)
+p.paragraph_format.space_after = Pt(7)
+r = p.add_run("How to use this sheet")
+r.bold = True
+r.font.size = Pt(10)
+r.font.color.rgb = TEAL
+p2 = cell.add_paragraph()
+p2.paragraph_format.space_after = Pt(0)
+r = p2.add_run(
+    "Each speaker starts on a fresh page. The large paragraphs are the words — say them as they are "
+    "written, in your own rhythm. The small grey lines with a ▸ are stage directions: those you "
+    "do, you don't read. The bold numbers are the ones the room needs to hear. Every page ends "
+    "with one landing line and a handover."
 )
 r.font.size = Pt(10)
 r.italic = True
+
+doc.add_paragraph().paragraph_format.space_after = Pt(0)
 
 # ============================================================
 # RUN OF SHOW
 # ============================================================
 doc.add_heading("Who speaks, and when", level=1)
-
-rows = [
-    ("1", "Opening", "What this is and where we are going", "90 s"),
-    ("2", "The array", "What it is and what it costs", "75 s"),
-    ("3", "The code", "The five files and the one rule", "70 s"),
-    ("4", "Dashboard", "Four arrays on one screen", "60 s"),
-    ("5", "Reading a record", "O(1) against O(n)", "80 s"),
-    ("6", "Changing a record", "Append against archive", "70 s"),
-    ("7", "The queue", "The circular array and the wrap", "75 s"),
-    ("8", "Triage", "The one place we pay O(n)", "70 s"),
-    ("9", "The Lab", "Break the array and watch", "70 s"),
-    ("10", "Autopilot", "It runs itself, then we close", "90 s"),
-]
+para(
+    f"About {human_time(TOTAL_SECS)} in total at a relaxed pace. Write your name in the second "
+    "column before you print.",
+    size=10, italic=True, color=GREY, space_after=10,
+)
 
 table = doc.add_table(rows=1, cols=4)
 table.style = "Table Grid"
@@ -171,315 +581,211 @@ for i, h in enumerate(["#", "Speaker", "What they cover", "Time"]):
     r.font.size = Pt(9.5)
     shade(hdr[i], "CCFBF1")
 
-for row in rows:
+for b in blocks:
     cells = table.add_row().cells
-    for i, val in enumerate(row):
+    vals = [str(b["n"]), "", b["covers"], human_time(b["secs"])]
+    for i, val in enumerate(vals):
         cells[i].text = ""
         r = cells[i].paragraphs[0].add_run(val)
         r.font.size = Pt(9.5)
+        if i == 0:
+            r.bold = True
 
-for r in table.rows:
-    r.cells[0].width = Cm(1.0)
-    r.cells[1].width = Cm(4.4)
-    r.cells[2].width = Cm(9.4)
-    r.cells[3].width = Cm(1.8)
+for row in table.rows:
+    row.cells[0].width = Cm(0.9)
+    row.cells[1].width = Cm(4.6)
+    row.cells[2].width = Cm(9.6)
+    row.cells[3].width = Cm(1.9)
 
 para(
-    "Write your names in the Speaker column before you print. Total is about twelve minutes; "
-    "if you must cut, drop block 4 or 9.",
-    size=9.5, italic=True, color=GREY, before=6, space_after=12,
+    "Person 1 carries the structure and the code; everyone after that takes one small piece of "
+    "the app. If you are running late, cut Person 2 or Person 4 — never Person 6, 9 or 10.",
+    size=9, italic=True, color=GREY, before=8, space_after=4,
 )
 
 # ============================================================
-# SPEAKERS
+# THE SCRIPT
 # ============================================================
 doc.add_page_break()
 doc.add_heading("The script", level=1)
 para(
-    "One block each. Speak slowly enough that the numbers land — they are the argument.",
-    size=10, italic=True, color=GREY, space_after=12,
+    "One section each, on a fresh page. Read yours twice out loud before the day, then leave it on the desk "
+    "and speak from what you remember.",
+    size=10, italic=True, color=GREY, space_after=4,
 )
 
-speakers = [
-    {
-        "n": "1",
-        "title": "Opening — what this is",
-        "show": "Title slide, then the Dashboard on screen behind you.",
-        "lines": [
-            "Good morning everyone. We are Group 16, and our assigned data structure is the array.",
-            "We built MediTrack, a hospital management system that runs entirely on arrays. The "
-            "patient records are an array. The appointment line is an array. The ward beds are a "
-            "two-dimensional array, and the consultation rooms are an array too.",
-            "Over the next twelve minutes, each member will show one small part of it. I will set "
-            "up the problem. Then we explain why an array, and what it costs. We show how the code "
-            "is organised, and then walk through the four screens: the dashboard, the patient "
-            "records, the appointment queue, and a sandbox where you can watch the array break.",
-            "We finish by letting the hospital run itself, and by being honest about what arrays "
-            "are bad at.",
-            "One promise before we start. Every number you see comes from an array, and every "
-            "operation on screen reports its own cost.",
-        ],
-        "landing": "So — everything you are about to see is an array.",
-        "next": "Person 2 will explain what that means, and what it costs.",
-    },
-    {
-        "n": "2",
-        "title": "The array — what it is and what it costs",
-        "show": "Theory slide: three short lines, or the whiteboard.",
-        "lines": [
-            "An array is a block of consecutive slots in memory, numbered from zero.",
-            "Because the slots are consecutive, the computer can calculate exactly where slot i "
-            "begins: the start of the block, plus i times the size of one slot. That is why "
-            "reading arr[i] is instant. It is one calculation, not a search.",
-            "But the same layout is the weakness. The slots are fixed and adjacent, so if you "
-            "insert in the middle, every element after that point has to move one place to the "
-            "right. Delete, and they all move left to close the gap. That is the O(n).",
-            "And because an array has no order by value, finding a name means checking slot zero, "
-            "then one, then two, until you find it. That is also O(n).",
-            "So: one structure, three costs. Constant to read, linear to reshape, linear to search.",
-            "In our app that means four arrays — the patient records, the queue, the bed grid, and "
-            "the rooms.",
-        ],
-        "landing": "Constant to read, linear to reshape, linear to search. That is the whole trade-off.",
-        "next": "Person 3 will show how those arrays are organised in the code.",
-    },
-    {
-        "n": "3",
-        "title": "The code — five files and one rule",
-        "show": "The file tree in the editor, then hospital.js.",
-        "lines": [
-            "There are five things worth knowing about the code.",
-            "index.html is the only real page. It has one empty div, and React draws everything "
-            "into it.",
-            "main.jsx starts React and adds the router, which is why the address changes with a "
-            "hash instead of loading a new page.",
-            "App.jsx is where the hospital lives. It holds one state object and six actions, and "
-            "it is the only place that changes anything.",
-            "The pages folder holds four screens. They only display state and call those actions.",
-            "And hospital.js is the data structures: four arrays and their functions, with no React "
-            "and no imports at all.",
-            "That is the rule we followed: pages display, App decides, hospital calculates. It is "
-            "also why hospital.js could run in a terminal on its own, without a browser.",
-        ],
-        "landing": "The data structures are separate from the interface. That is why that file has no React in it.",
-        "next": "Person 4 will start with the screen that shows all four arrays at once.",
-    },
-    {
-        "n": "4",
-        "title": "The dashboard — four arrays on one screen",
-        "show": "Dashboard.",
-        "lines": [
-            "This is the dashboard, and it is four arrays drawn sideways.",
-            "The strip across the middle is the patient array. Each cell prints its own index — "
-            "zero, one, two — so you are looking at memory slots, not table rows. Green means "
-            "waiting in the queue, amber means in a consultation.",
-            "The four numbers at the top are counts over those arrays. Waiting is the queue count. "
-            "Beds used is a filter over the two-dimensional bed grid.",
-            "Below, the ward grids are that grid: four wards, six beds each. And the log at the "
-            "bottom records every automated action with its cost, O(1) or O(n).",
-            "Nothing here is stored twice. Every panel reads the same arrays.",
-        ],
-        "landing": "This whole screen is four arrays, drawn sideways.",
-        "next": "Person 5 will show why reading one slot is instant, and why finding one is not.",
-    },
-    {
-        "n": "5",
-        "title": "Reading a record — O(1) against O(n)",
-        "show": "Patients. Search first, then click a row.",
-        "lines": [
-            "This is the most important difference in the application.",
-            "I type a name — ama — and the system reports twenty-four comparisons. It checked all "
-            "twenty-four slots, because it did not know where the record was.",
-            "Now I clear the search and click a row instead. This panel shows the actual line of "
-            "code: const p equals patients[7]. Zero comparisons.",
-            "Same record. The difference is that this time we knew the slot.",
-            "When you know the index, the computer calculates the address and goes straight there. "
-            "That is O(1). When you only know a name, it has to walk. That is O(n).",
-            "And that is the honest trade-off of an array: instant if you know where to look, "
-            "linear if you do not.",
-        ],
-        "landing": "Same record — the difference is whether you know the slot.",
-        "next": "Person 6 will show what happens when the array has to change shape.",
-    },
-    {
-        "n": "6",
-        "title": "Changing a record — append against archive",
-        "show": "Patients. Register a patient, then archive one near the top.",
-        "lines": [
-            "Now the array changes shape.",
-            "I register a patient. The toast says pushed at patients[24], and that is O(1), "
-            "because the new record goes past the last used slot. Nothing else moves.",
-            "But watch what happens when I remove a record from the middle. The toast reports "
-            "twenty-two records shifted left. Every record after the gap moved one slot to close "
-            "it. That is the O(n).",
-            "This is also why we keep two numbers for every patient. The record number, 1001 and "
-            "so on, never changes. The index is only a live position, and it shifts when someone "
-            "is archived.",
-            "So growing at the end is free. Cutting in the middle is not.",
-        ],
-        "landing": "Growing at the end is free. Cutting in the middle is not.",
-        "next": "Person 7 will show a queue that avoids that shifting completely.",
-    },
-    {
-        "n": "7",
-        "title": "The queue — a circular array",
-        "show": "Appointments. Book one ticket, then call next.",
-        "lines": [
-            "This is the appointment queue, and it is a circular array of twelve slots.",
-            "Front and rear are not lists. They are two integers pointing into the same array.",
-            "When I book a ticket, rear moves one slot to the right. Nothing else changes. When I "
-            "call the next patient, front moves one slot, and the count drops by one. Still "
-            "nothing else changes.",
-            "And when rear reaches the end, it wraps back to slot zero, because of the modulo "
-            "operator. That is the whole trick. The ring reuses the space at the front instead of "
-            "growing forever.",
-            "Above you see the physical slots. Below, the same tickets in logical order, read from "
-            "front to rear and wrapping when needed.",
-            "A plain array queue would shift everybody on every removal. A ring just moves two "
-            "numbers.",
-        ],
-        "landing": "A plain array queue shifts everybody. A ring moves two numbers.",
-        "next": "Person 8 will show the one case where we deliberately give that up.",
-    },
-    {
-        "n": "8",
-        "title": "Triage — the one place we pay O(n)",
-        "show": "Appointments. Pick the chest-pain reason, then Insert by severity.",
-        "lines": [
-            "There is one place where we deliberately give up constant time.",
-            "The reason for the visit sets a triage level. Chest pain is an emergency. A check-up "
-            "is normal.",
-            "When I press insert by severity, the system rebuilds the ring so the critical case is "
-            "near the front. The toast reports how many tickets were displaced. That is the O(n) "
-            "we pay.",
-            "Why pay it? Because a first-come-first-served line could put an emergency behind "
-            "eleven routine cases. For a hospital, that is the wrong order.",
-            "So enqueue and dequeue stay constant. This one operation costs O(n), and we only pay "
-            "it when the line has to be reordered for a critical patient.",
-        ],
-        "landing": "We pay O(n) only when the line has to be reordered for a critical case.",
-        "next": "Person 9 will let you break the array yourself.",
-    },
-    {
-        "n": "9",
-        "title": "The Lab — break it and watch",
-        "show": "Array Lab. Read, delete, insert, search — in that order.",
-        "lines": [
-            "This is the Array Lab. It is a separate array — eight names — so you can break it "
-            "without touching the hospital.",
-            "Watch the read. Index six: one cell lights up, and the log says one jump. No other "
-            "slot was touched.",
-            "Now delete the first one. Nine elements shift left to close the gap. That is the "
-            "O(n), and it is not a metaphor — they physically moved.",
-            "Insert in the middle, and seven elements shift right to open the space.",
-            "Search for Kojo, and it takes seven comparisons, because it checks slot zero, then "
-            "one, then two, until it finds it.",
-            "The other pages describe the cost. This one charges it.",
-        ],
-        "landing": "The other pages describe the cost. This one charges it.",
-        "next": "Person 10 will let the whole hospital run, and close.",
-    },
-    {
-        "n": "10",
-        "title": "Autopilot, summary, close",
-        "show": "Dashboard. Press Autopilot, then stop it before the summary.",
-        "lines": [
-            "Finally, the whole hospital, running itself.",
-            "I press autopilot. Every two and a half seconds, one cycle runs: a consultation "
-            "finishes and the room frees, the next ticket is dequeued from the front of the ring, "
-            "and if the case was an emergency, the patient is written into the first free bed. "
-            "Every line in the log shows what that move cost.",
-            "So what did we build? Four arrays, six operations, and one honest trade-off.",
-            "Reading a known slot is constant. Appending is constant. Inserting, deleting and "
-            "searching are linear. And we count the moves so you can see it.",
-            "We did not add sorting, a database, or undo — undo belongs to the stack group.",
-            "We chose the array because a hospital reads far more than it reshapes.",
-            "Thank you. We are happy to take questions, and each of us can speak to their part.",
-        ],
-        "landing": "Arrays are fast to read and expensive to reshape. That trade-off is our project.",
-        "next": "Open the floor for questions.",
-    },
-]
+for b in blocks:
+    doc.add_page_break()
+    doc.add_heading(f"{b['n']}   {b['title']}", level=2)
 
-for s in speakers:
-    doc.add_heading(f"Person {s['n']} — {s['title']}", level=2)
-    para("Show: " + s["show"], size=9.5, italic=True, color=GREY, space_after=8)
-
-    for line in s["lines"]:
-        script(line)
+    # meta line
+    p = doc.add_paragraph()
+    p.paragraph_format.space_after = Pt(2)
+    r = p.add_run("Name  ")
+    r.font.size = Pt(7.5)
+    r.bold = True
+    r.font.color.rgb = LIGHT
+    r2 = p.add_run("_" * 34)
+    r2.font.size = Pt(9)
+    r2.font.color.rgb = LIGHT
+    r3 = p.add_run("     about " + human_time(b["secs"]))
+    r3.font.size = Pt(8)
+    r3.italic = True
+    r3.font.color.rgb = LIGHT
 
     p = doc.add_paragraph()
-    p.paragraph_format.left_indent = Cm(0.5)
-    p.paragraph_format.space_after = Pt(4)
-    r = p.add_run(s["landing"])
+    p.paragraph_format.space_after = Pt(10)
+    r = p.add_run("On screen   ")
+    r.font.size = Pt(7.5)
     r.bold = True
-    r.italic = True
+    r.font.color.rgb = TEAL
+    r2 = p.add_run(b["show"])
+    r2.font.size = Pt(9)
+    r2.italic = True
+    r2.font.color.rgb = GREY
 
-    para("Then: " + s["next"], size=9.5, italic=True, color=GREY, space_after=4)
-    rule()
+    for kind, text in b["items"]:
+        if kind == "say":
+            say(text)
+        else:
+            stage(text)
+
+    landing_box(b["landing"])
+
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(2)
+    p.paragraph_format.space_after = Pt(3)
+    r = p.add_run("Then   ")
+    r.font.size = Pt(7.5)
+    r.bold = True
+    r.font.color.rgb = TEAL
+    r2 = p.add_run(b["then"])
+    r2.font.size = Pt(9.5)
+    r2.italic = True
+    r2.font.color.rgb = GREY
+
+    p = doc.add_paragraph()
+    p.paragraph_format.space_after = Pt(0)
+    r = p.add_run("If they ask   ")
+    r.font.size = Pt(7.5)
+    r.bold = True
+    r.font.color.rgb = LIGHT
+    r2 = p.add_run(b["asked"])
+    r2.font.size = Pt(8.5)
+    r2.italic = True
+    r2.font.color.rgb = GREY
 
 # ============================================================
-# BEFORE YOU START
+# ON THE DAY
 # ============================================================
 doc.add_page_break()
-doc.add_heading("Before you are called", level=1)
+doc.add_heading("On the day", level=1)
 
+doc.add_heading("Five minutes before", level=2)
 for text in [
-    "Start the server while the group before you is still presenting, so the app is already "
-    "open when your name is called.",
-    "Press the reset arrow on the Dashboard. It puts the hospital back into the seeded state, "
-    "so every speaker sees the same numbers they rehearsed.",
-    "Put the browser in full screen and leave the zoom at one hundred percent. Close anything "
-    "that can pop up a notification.",
-    "Decide who holds the mouse. Person 5 owns it through to Person 6, Person 7 takes it for "
-    "blocks 7 and 8, and Person 10 takes it back. Hand it over visibly.",
-    "Every speaker says their landing line. If a block runs long, drop sentences — never the "
-    "landing line, and never the numbers.",
+    "Start the server while the group before you is still presenting — npm run dev — then open the address it prints.",
+    "Press the reset arrow on the Dashboard. Everyone then rehearses the same numbers: 24 patients, 8 in the queue, 2 rooms busy.",
+    "Full screen, zoom at 100%. Close anything that can pop up a notification.",
+    "Never double-click dist/index.html. It will not run — the browser blocks the modules over file://.",
+    "Agree who holds the mouse. Person 5 hands to Person 6, Person 6 hands to Person 7, Person 9 takes it back for Person 10. Hand it over visibly.",
 ]:
     p = doc.add_paragraph(style="List Bullet")
-    p.paragraph_format.space_after = Pt(6)
-    p.add_run(text)
+    p.paragraph_format.space_after = Pt(5)
+    p.add_run(text).font.size = Pt(10.5)
 
-doc.add_heading("If something goes wrong", level=1)
-
+doc.add_heading("If somebody is missing", level=2)
 for text in [
-    "Someone is missing: Person 2's three costs can be read by Person 1; Person 6's archive can "
-    "be done by Person 5; Person 8's insert can be done by Person 7; if Person 9 is missing, "
-    "skip the Lab and give the time to Person 10.",
-    "The page refreshes: the app reseeds. Start again from Person 4, not from the top.",
-    "The queue is full: press the reset arrow, then continue.",
-    "The server stopped: run npm run dev again. Never open index.html directly from the folder — "
-    "it will not run.",
-    "The font looks plain: the venue Wi-Fi dropped. The layout still works. Keep going.",
+    "Person 2 missing — Person 3 opens with one line: “Every number up here is counted from the arrays, not stored,” then scrolls to the strip.",
+    "Person 3 missing — Person 4 starts at the bed grid; the strip can go unshown.",
+    "Person 4 missing — Person 5 points at the beds for ten seconds and says “beds[1][2] is one jump, finding a free bed is a walk,” then moves on.",
+    "Person 7 missing — Person 6 archives one row after the direct-access moment and reads the shift number off the toast.",
+    "Person 8 missing — skip the Lab and give the time to Person 10's live run.",
+    "Person 9 missing — Person 10 books two tickets and calls one before doing the triage insert.",
 ]:
     p = doc.add_paragraph(style="List Bullet")
-    p.paragraph_format.space_after = Pt(6)
-    p.add_run(text)
+    p.paragraph_format.space_after = Pt(5)
+    p.add_run(text).font.size = Pt(10.5)
 
-doc.add_heading("The five numbers to remember", level=1)
+doc.add_heading("If you have eleven or twelve", level=2)
 para(
-    "If you remember nothing else, remember these. They are the spine of the presentation.",
-    size=10, italic=True, color=GREY, space_after=8,
+    "These ten blocks are the ten-person version. To make room for two more speakers, split at "
+    "these points — each half still lands on its own line.",
+    size=9.5, italic=True, color=GREY, space_after=6,
 )
-
 for text in [
-    "Zero — the number of comparisons when you read patients[7].",
-    "Twenty-four — the number of comparisons to find a name in twenty-four records.",
-    "Nine — the number of records that shift left when you delete slot zero in the Lab.",
-    "Twelve — the capacity of the queue, and the point where rear wraps back to zero.",
-    "Two — the number of integers it takes to run that queue: front and rear.",
+    "**Eleven people** — split Person 6 after the search. Speaker A ends on “Twenty-four comparisons, and it still checked the other twenty-three,” then says “Person 7 will show the other way to reach the same record.” Speaker B opens with “Now I clear the search, and I click a row,” and keeps the direct-access half.",
+    "**Twelve people** — also split Person 8. Speaker A does Read and Delete, and ends on “that shifting is the O(n).” Speaker B opens with “Now the other direction — insert at index one,” and does Insert and Search.",
+    "After splitting, renumber from that point and fix the two handover lines either side of the split.",
 ]:
     p = doc.add_paragraph(style="List Bullet")
-    p.paragraph_format.space_after = Pt(6)
-    r = p.add_run(text)
-    r.font.size = Pt(11)
+    p.paragraph_format.space_after = Pt(5)
+    add_rich(p, text, 10.5)
+
+doc.add_heading("If the demo misbehaves", level=2)
+for text in [
+    "Page refreshed, state lost — the app reseeds by itself. Restart from Person 3, not from the top.",
+    "Queue full — press the reset arrow on the Dashboard, then continue.",
+    "Server stopped — run npm run dev again. Give it five seconds before you click anything.",
+    "Fonts look plain — the venue Wi-Fi dropped. The layout still works. Keep going.",
+    "A number differs from this script — read the number on screen. The script's numbers are what the seeded data produces; the formula is always length minus the slot minus one.",
+]:
+    p = doc.add_paragraph(style="List Bullet")
+    p.paragraph_format.space_after = Pt(5)
+    p.add_run(text).font.size = Pt(10.5)
+
+doc.add_heading("The five numbers", level=2)
+para(
+    "If the panel remembers nothing else, they should remember these.",
+    size=9.5, italic=True, color=GREY, space_after=6,
+)
+for text in [
+    "**0** — comparisons to read patients[7].",
+    "**24** — comparisons to find one name among twenty-four records.",
+    "**23** — records that shift left when you archive slot 1 after adding one patient.",
+    "**7** — elements that move when you delete slot 0 in the Lab's eight-name array.",
+    "**12** — the queue capacity, and the number where rear wraps back to 0.",
+]:
+    p = doc.add_paragraph(style="List Bullet")
+    p.paragraph_format.space_after = Pt(5)
+    add_rich(p, text, 10.5)
+
+doc.add_heading("Complexity, if someone points at the screen", level=2)
+t = doc.add_table(rows=1, cols=3)
+t.style = "Table Grid"
+h = t.rows[0].cells
+for i, v in enumerate(["Operation", "Cost", "Why"]):
+    h[i].text = ""
+    r = h[i].paragraphs[0].add_run(v)
+    r.bold = True
+    r.font.size = Pt(9)
+    shade(h[i], "CCFBF1")
+
+for op, cost, why in [
+    ("patients[i]", "O(1)", "one address calculation"),
+    ("patients.push(p)", "O(1)", "write past the last slot"),
+    ("patients.splice(i, 1)", "O(n)", "everything after i shifts left"),
+    ("search by name", "O(n)", "no order, so it walks"),
+    ("queue enqueue / dequeue", "O(1)", "one write, then % 12"),
+    ("priority insert", "O(n)", "the ring is rebuilt"),
+    ("beds[row][col]", "O(1)", "row × width + column"),
+    ("find a free bed", "O(4×6)", "scan the grid"),
+]:
+    c = t.add_row().cells
+    for i, v in enumerate([op, cost, why]):
+        c[i].text = ""
+        r = c[i].paragraphs[0].add_run(v)
+        r.font.size = Pt(9)
+        if i == 1:
+            r.bold = True
 
 para(
-    "Check one thing before printing: this document says Group 16, taken from the repository "
-    "name dsgroup16. If your official group number is different, change it on this page and in "
-    "Person 1's first line.",
-    size=8.5, italic=True, color=GREY, before=10, space_after=0,
+    "This document says Group 16, taken from the repository name dsgroup16. If your official "
+    "number is different, change it here and in Person 1's first line.",
+    size=8, italic=True, color=LIGHT, before=10, space_after=0,
 )
 
 doc.save("PRESENTATION_SCRIPT.docx")
 print("saved PRESENTATION_SCRIPT.docx")
+print(f"total speaking time ~ {human_time(TOTAL_SECS)}")
+for b in blocks:
+    print(f"  {b['n']:>2}  {b['words']:>4} words  {human_time(b['secs']):>9}  {b['title']}")
