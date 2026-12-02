@@ -1,4 +1,4 @@
-"""Builds PRESENTATION_SCRIPT.docx — run-of-show, opening script and speaker cues."""
+"""Builds SPEAKER_CUES.docx — run-of-show, opening script and speaker cues."""
 
 from docx import Document
 from docx.shared import Pt, Cm, RGBColor
@@ -632,6 +632,6 @@ para(
     size=8.5, italic=True, color=GREY, space_after=0,
 )
 
-doc.save("PRESENTATION_SCRIPT.docx")
-print("saved PRESENTATION_SCRIPT.docx")
+doc.save("SPEAKER_CUES.docx")
+print("saved SPEAKER_CUES.docx")
 print("Group number used: 16 (from the repository name dsgroup16).")
